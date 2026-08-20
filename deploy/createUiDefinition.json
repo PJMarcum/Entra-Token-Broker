@@ -1,0 +1,164 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "isWizard": false,
+      "basics": {
+        "description": "Deploy the **Entra Token Broker** into your own Azure subscription. It authenticates Entra-joined devices by their join certificate and issues short-lived federated-credential assertions, so your inventory endpoints no longer carry a shared client secret.\n\nThe template provisions the workload's federation target (a user-assigned managed identity with a federated identity credential trusting the broker); no app registration or client secret is needed.",
+        "location": {
+          "label": "Region",
+          "visible": true
+        },
+        "resourceGroup": {
+          "allowExisting": true
+        }
+      }
+    },
+    "basics": [
+      {
+        "name": "siteName",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Broker name",
+        "placeholder": "contoso-token-broker",
+        "toolTip": "Globally unique. Becomes https://<name>.azurewebsites.net.",
+        "constraints": {
+          "required": true,
+          "regex": "^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$",
+          "validationMessage": "2 to 60 characters: lowercase letters, numbers, and hyphens; must start and end with a letter or number."
+        }
+      }
+    ],
+    "steps": [
+      {
+        "name": "settings",
+        "label": "Broker settings",
+        "elements": [
+          {
+            "name": "appServicePlanSku",
+            "type": "Microsoft.Common.DropDown",
+            "label": "App Service Plan size",
+            "defaultValue": "B1 - Basic (recommended)",
+            "toolTip": "B1 is sufficient for the broker workload.",
+            "constraints": {
+              "required": true,
+              "allowedValues": [
+                {
+                  "label": "B1 - Basic (recommended)",
+                  "value": "B1"
+                },
+                {
+                  "label": "B2 - Basic",
+                  "value": "B2"
+                },
+                {
+                  "label": "S1 - Standard",
+                  "value": "S1"
+                },
+                {
+                  "label": "P1v3 - Premium",
+                  "value": "P1v3"
+                }
+              ]
+            }
+          },
+          {
+            "name": "subjectClaim",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Federated credential subject",
+            "defaultValue": "entra-token-broker",
+            "toolTip": "The constant 'sub' the broker issues. Use this exact value as the federated credential subject on the target identity.",
+            "constraints": {
+              "required": true
+            }
+          },
+          {
+            "name": "requireCompliantDevices",
+            "type": "Microsoft.Common.OptionsGroup",
+            "label": "Require compliant devices",
+            "defaultValue": "Require compliant + managed (recommended)",
+            "toolTip": "When enabled, the broker only issues a token to devices that Intune reports as compliant AND managed. Disable only for lab/testing or fleets that do not use Intune device compliance.",
+            "constraints": {
+              "required": true,
+              "allowedValues": [
+                {
+                  "label": "Require compliant + managed (recommended)",
+                  "value": true
+                },
+                {
+                  "label": "Allow all enrolled devices",
+                  "value": false
+                }
+              ]
+            }
+          },
+          {
+            "name": "runtimeInfo",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "Info",
+              "text": "The broker pulls its runtime package from the project's public GitHub Releases (latest release). Upgrades are deliberate: the app self-pins to the running version, so a restart never floats it forward."
+            }
+          }
+        ]
+      },
+      {
+        "name": "monitoring",
+        "label": "Monitoring",
+        "elements": [
+          {
+            "name": "lawInfo",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "Info",
+              "text": "The broker writes its own audit and telemetry logs to a Log Analytics workspace. Choose a new workspace, or reuse an existing one (for example, your consolidated Intune/endpoint LAW)."
+            }
+          },
+          {
+            "name": "lawNewOrExisting",
+            "type": "Microsoft.Common.DropDown",
+            "label": "Log Analytics workspace",
+            "defaultValue": "Create new",
+            "toolTip": "Create a new workspace for the broker's logs, or use an existing one.",
+            "constraints": {
+              "required": true,
+              "allowedValues": [
+                {
+                  "label": "Create new",
+                  "value": "new"
+                },
+                {
+                  "label": "Use existing",
+                  "value": "existing"
+                }
+              ]
+            }
+          },
+          {
+            "name": "existingLaw",
+            "type": "Microsoft.Solutions.ResourceSelector",
+            "label": "Existing Log Analytics workspace",
+            "toolTip": "Pick the workspace to send the broker's audit/telemetry logs to.",
+            "resourceType": "Microsoft.OperationalInsights/workspaces",
+            "visible": "[equals(steps('monitoring').lawNewOrExisting, 'existing')]",
+            "constraints": {
+              "required": "[equals(steps('monitoring').lawNewOrExisting, 'existing')]"
+            }
+          }
+        ]
+      }
+    ],
+    "outputs": {
+      "siteName": "[basics('siteName')]",
+      "location": "[location()]",
+      "appServicePlanSku": "[steps('settings').appServicePlanSku]",
+      "subjectClaim": "[steps('settings').subjectClaim]",
+      "requireCompliantDevices": "[steps('settings').requireCompliantDevices]",
+      "logAnalyticsNewOrExisting": "[steps('monitoring').lawNewOrExisting]",
+      "existingLogAnalyticsWorkspaceResourceId": "[if(equals(steps('monitoring').lawNewOrExisting, 'existing'), steps('monitoring').existingLaw.id, '')]"
+    }
+  }
+}

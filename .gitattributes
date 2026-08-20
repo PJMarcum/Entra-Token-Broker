@@ -1,0 +1,26 @@
+# Line-ending normalization for the Entra Token Broker (ASP.NET Core + PowerShell).
+#
+# Text is stored as LF in the repository. .NET / PowerShell files check out as
+# CRLF (Windows / Visual Studio convention); docs and config check out as LF.
+# This stops the recurring CRLF<->LF churn from OneDrive and mixed editors.
+
+* text=auto
+
+# --- .NET / Windows tooling (CRLF in the working tree) ---
+*.cs     text eol=crlf
+*.csproj text eol=crlf
+*.ps1    text eol=crlf
+*.psm1   text eol=crlf
+
+# --- Docs / config (LF) ---
+*.md   text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.kql  text eol=lf
+
+# --- Binary / never normalize ---
+*.png  binary
+*.zip  binary
+*.pfx  binary
+*.cer  binary

@@ -1,0 +1,162 @@
+// =====================================================================================
+// Entra Token Broker — security alert queries (KQL)
+// Run against the broker's workspace-based Application Insights (traces table) and the
+// tenant Activity Log (AzureActivity). Each query maps to a row in OPERATIONS.md section 4.
+//
+// Wiring: create a Microsoft.Insights/scheduledQueryRules alert per query (or use the
+// portal: Monitor > Alerts > Create > Custom log search). Suggested cadence: every 5-15 min,
+// lookback matching the "ago()" window. Tune the THRESHOLDs to your fleet size before enabling.
+// FULL STEP-BY-STEP (action groups, CLI/ARM per rule, severity/cadence table, native Activity
+// Log alerts, testing/tuning): see ALERTING-SETUP.md in this folder.
+//
+// The broker emits audit events via ILogger, so they land in `traces` with a stable
+// customDimensions.AuditEvent field and per-event fields (DeviceId, Reason, SourceIp, ...).
+// =====================================================================================
+
+// ---------------------------------------------------------------------------
+// 1. Device key mismatch: presented cert does not match the device's Entra-registered key.
+//    A forgery bearing a real deviceId, or a legitimate key roll not yet propagated (OPERATIONS.md section 3).
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(15m)
+| where customDimensions.AuditEvent == "AssertionDenied"
+| where tostring(customDimensions.Reason) == "device_key_mismatch"
+| project timestamp, Reason=customDimensions.Reason, SourceIp=customDimensions.SourceIp,
+          CertSubject=customDimensions.CertSubject, CertIssuer=customDimensions.CertIssuer,
+          CertThumb=customDimensions.CertThumbprint
+// Alert if count > 0.
+
+// ---------------------------------------------------------------------------
+// 2. Chain-valid cert but device not in this tenant (cross-tenant attempt / rogue device).
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(15m)
+| where customDimensions.AuditEvent == "AssertionDenied"
+| where tostring(customDimensions.Reason) == "device_not_in_tenant"
+| project timestamp, SourceIp=customDimensions.SourceIp, CertSubject=customDimensions.CertSubject
+// Alert if count > 0.
+
+// ---------------------------------------------------------------------------
+// 3. One deviceId issuing from many source IPs (assertion/token theft or cloned device key).
+//    THRESHOLD: distinct IPs per device over the window. Start at 3-5 and tune.
+// ---------------------------------------------------------------------------
+let DISTINCT_IP_THRESHOLD = 5;
+traces
+| where timestamp > ago(1h)
+| where customDimensions.AuditEvent == "AssertionIssued"
+| summarize ips=dcount(tostring(customDimensions.SourceIp)),
+            ipList=make_set(tostring(customDimensions.SourceIp))
+    by DeviceId=tostring(customDimensions.DeviceId)
+| where ips >= DISTINCT_IP_THRESHOLD
+// Alert if any rows.
+
+// ---------------------------------------------------------------------------
+// 4. Disabled / non-compliant device attempts (retired or possibly compromised endpoint).
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(15m)
+| where customDimensions.AuditEvent == "AssertionDenied"
+| where tostring(customDimensions.Reason) in ("device_disabled", "device_not_compliant")
+| project timestamp, Reason=customDimensions.Reason, SourceIp=customDimensions.SourceIp
+// Alert if count > small baseline (some churn is normal; start > 5 / 15m).
+
+// ---------------------------------------------------------------------------
+// 5. Issuance outside expected hours / maintenance freeze (unexpected automation or intrusion).
+//    Adjust the allowed UTC hour range to the fleet's inventory schedule.
+// ---------------------------------------------------------------------------
+let BUSINESS_START_UTC = 5;   // inclusive
+let BUSINESS_END_UTC   = 23;  // exclusive
+traces
+| where timestamp > ago(1h)
+| where customDimensions.AuditEvent == "AssertionIssued"
+| extend hr = hourofday(timestamp)
+| where hr < BUSINESS_START_UTC or hr >= BUSINESS_END_UTC
+| summarize offHoursIssuances=count() by bin(timestamp, 15m)
+// Alert if offHoursIssuances > expected baseline.
+
+// ---------------------------------------------------------------------------
+// 6. Degraded-mode accepts (running on cached directory state during a Graph outage).
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(15m)
+| where customDimensions.AuditEvent == "graph_degraded_accept"
+| project timestamp, DeviceId=customDimensions.DeviceId, servedFromCacheAgeSeconds=customDimensions.Age
+// Alert if count > 0 (you are temporarily trusting cached posture).
+
+// ---------------------------------------------------------------------------
+// 7. Directory unavailable (Graph read failing or Device.Read.All grant lost — device auth failing closed).
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(15m)
+| where customDimensions.AuditEvent == "AssertionDenied"
+| where tostring(customDimensions.Reason) == "directory_unavailable"
+| summarize count() by bin(timestamp, 5m)
+// Alert if count > 0 (sustained = the Graph grant was removed or Graph is unreachable).
+
+// ---------------------------------------------------------------------------
+// 8. Rate-limit hits on /token (compromised/malfunctioning device hammering the broker).
+//    App Insights auto-collects requests; 429 = the per-device token-bucket limiter tripped.
+// ---------------------------------------------------------------------------
+requests
+| where timestamp > ago(15m)
+| where url endswith "/token" and resultCode == "429"
+| summarize throttled=count() by bin(timestamp, 5m), client_IP
+// Alert if throttled > baseline.
+
+// ---------------------------------------------------------------------------
+// 9. Overall denial-rate spike (any probing/misconfig). Ratio of denied to total.
+// ---------------------------------------------------------------------------
+traces
+| where timestamp > ago(30m)
+| where customDimensions.AuditEvent in ("AssertionIssued", "AssertionDenied")
+| summarize denied=countif(customDimensions.AuditEvent == "AssertionDenied"),
+            total=count()
+| extend denyRate = todouble(denied) / todouble(total)
+// Alert if denyRate > 0.2 (tune) AND total is above a floor so low-traffic noise doesn't fire.
+
+// ===================================================================================
+// CONTROL-PLANE alerts — run against AzureActivity (tenant/subscription Activity Log),
+// NOT the broker traces. These catch someone moving the trust boundary WITHOUT touching the
+// crypto — the highest-value non-supply-chain path (RED-TEAM P1). Requires the subscription
+// Activity Log to reach this workspace (it does by default for AzureActivity); AuditLogs
+// queries require Entra ID diagnostic settings exporting to the workspace.
+// ===================================================================================
+
+// 0 (highest priority). App Service config write — e.g. WEBSITE_RUN_FROM_PACKAGE repointed to an
+//    attacker-controlled package, or any siteconfig/appsettings change. This is CODE EXECUTION BY
+//    CONFIG: whoever can write the site's settings can run their own code under the broker's managed
+//    identity (Key Vault sign + Graph Device.Read.All). Expect writes ONLY during your own deploys.
+AzureActivity
+| where TimeGenerated > ago(1h)
+| where OperationNameValue has "MICROSOFT.WEB/SITES" and OperationNameValue has_any ("CONFIG/WRITE", "APPSETTINGS")
+| where ActivityStatusValue in ("Success", "Accepted", "Started")
+| project TimeGenerated, Caller, OperationNameValue, Resource, CallerIpAddress
+// Alert on any row for the broker site outside a known deployment window. The self-pin service
+// writes WEBSITE_RUN_FROM_PACKAGE once on first boot (Caller = the site's own MI) — that one is expected.
+
+// 10. Key Vault access-policy or RBAC change (someone acquiring the SP signing identity).
+AzureActivity
+| where TimeGenerated > ago(1h)
+| where OperationNameValue has "MICROSOFT.KEYVAULT/VAULTS" and OperationNameValue has_any ("ACCESSPOLICIES", "WRITE")
+| where ActivityStatusValue in ("Success", "Accepted", "Started")
+| project TimeGenerated, Caller, OperationNameValue, Resource, CallerIpAddress
+// Alert if any rows for the broker's vault.
+
+// 11. Federated credential or role-assignment change on the inventory identity
+//     (someone re-pointing or over-granting the federation target).
+AzureActivity
+| where TimeGenerated > ago(1h)
+| where OperationNameValue has_any (
+      "MICROSOFT.MANAGEDIDENTITY/USERASSIGNEDIDENTITIES/FEDERATEDIDENTITYCREDENTIALS/WRITE",
+      "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE")
+| project TimeGenerated, Caller, OperationNameValue, Resource, CallerIpAddress
+// Alert if any rows touching the inventory identity or the broker's DCR scope.
+
+// 12. New IAM/app credential added anywhere it shouldn't be (post-hardening there should be none
+//     on the federation target — managed identities cannot hold secrets, so any 'addPassword' on a
+//     related app registration is a red flag). Requires Entra audit logs (AuditLogs table).
+AuditLogs
+| where TimeGenerated > ago(6h)
+| where OperationName has_any ("Add service principal credentials", "Update application – Certificates and secrets management")
+| project TimeGenerated, OperationName, InitiatedBy, TargetResources
+// Alert and review against your change record.
