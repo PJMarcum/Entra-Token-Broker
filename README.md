@@ -107,6 +107,11 @@ The template provisions the resources and wires the federated credential, but tw
 
 It (1) grants the broker App Service's managed identity Microsoft Graph **`Device.Read.All`** (load-bearing: device authentication looks each device up in the tenant and verifies its Entra-registered key), and (2) assigns the federation-target managed identity its resource role (for example Monitoring Metrics Publisher on your Data Collection Rule), then prints the values to use. The Graph grant is an application permission, so it requires a directory admin (Privileged Role Administrator or Global Administrator); a subscription Owner is not sufficient. Full instructions and the manual portal / `az rest` fallback are in [`postdeploy/README.md`](postdeploy/README.md).
 
+## Operating and securing the broker
+
+- [OPERATIONS.md](OPERATIONS.md) — runbook: deploy checklist, signing-key rotation, monitoring and alerting, incident response.
+- [CONDITIONAL-ACCESS.md](CONDITIONAL-ACCESS.md) — recommended Conditional Access policies to lock down the Azure control plane around the broker.
+
 ## What is in this repository
 
 This is the public installer: the Azure deployment templates (`deploy/`) and the post-deploy scripts (`postdeploy/`). The application source is maintained in a separate private repository, and the compiled runtime is distributed through this repository's GitHub Releases.
