@@ -118,4 +118,4 @@ This is the public installer: the Azure deployment templates (`deploy/`) and the
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Source-available: the MIT license plus the [Commons Clause](https://commonsclause.com/). Free to use, deploy, and modify; you may not sell it, or offer it as a paid product or service, without the author's written permission. See [LICENSE](LICENSE).
