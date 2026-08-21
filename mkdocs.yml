@@ -1,0 +1,48 @@
+site_name: Entra Token Broker
+site_description: An independent, self-hostable Entra token broker — device-bound Entra tokens for managed endpoints, with no reusable secret on the device.
+docs_dir: docs
+site_dir: _site
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Overview: index.md
+  - Operations: operations.md
+  - Conditional Access: conditional-access.md
+
+validation:
+  links:
+    absolute_links: ignore
+  nav:
+    not_found: ignore

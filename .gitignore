@@ -1,2 +1,6 @@
 *.user
 .vs/
+
+_site/
+docs/operations.md
+docs/conditional-access.md

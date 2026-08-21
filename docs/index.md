@@ -22,7 +22,7 @@ The device proves possession of its own TPM-bound key; the broker distributes no
 ## Documentation
 
 - [Full overview and problem statement](https://github.com/PJMarcum/Entra-Token-Broker#readme)
-- [Operations runbook](https://github.com/PJMarcum/Entra-Token-Broker/blob/main/OPERATIONS.md)
-- [Conditional Access guidance](https://github.com/PJMarcum/Entra-Token-Broker/blob/main/CONDITIONAL-ACCESS.md)
+- [Operations runbook](operations.md)
+- [Conditional Access guidance](conditional-access.md)
 
 The application source is maintained privately. The compiled runtime ships via [GitHub Releases](https://github.com/PJMarcum/Entra-Token-Broker/releases).
